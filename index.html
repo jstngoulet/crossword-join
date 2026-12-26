@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Crossword Companion</title>
+<link rel="stylesheet" href="guest.css"><script src="guest.js" defer></script>
+</head><body><main>
+<section id="join">
+<p class="eyebrow">Crossword Companion</p>
+<h1>Solve together</h1>
+<p id="hint">Join on the host’s Wi-Fi or hotspot. The host approves each request.</p>
+<label for="nickname">Nickname</label>
+<input id="nickname" maxlength="24" autocomplete="nickname" placeholder="Your nickname">
+<button id="request">Request to join</button>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+<section id="play" hidden>
+<header><h2 id="title"></h2><span id="count"></span></header>
+<div id="layout">
+<div id="board" role="group" aria-label="Crossword grid"></div>
+<div id="tools">
+<div class="toolbar"><button id="follow">Follow host</button><span id="progress"></span><button id="rebus">Rebus</button></div>
+<div class="clues"><button id="prev" aria-label="Previous clue">‹</button>
+<div><select id="entry" aria-label="Choose a clue"></select><div id="clue"></div></div>
+<button id="next" aria-label="Next clue">›</button></div>
+<div id="keys" aria-label="Keyboard"></div>
+<div class="actions"><button id="discard">Discard</button><button id="fill">Add word</button></div>
+<p id="credit"></p><button id="leave" hidden>Leave game</button>
+</div></div></section>
+<dialog id="multi"><label for="token">Letters in this square</label><input id="token" maxlength="32"><button id="insert">Insert</button><button id="cancel">Cancel</button></dialog>
+</main></body></html>
