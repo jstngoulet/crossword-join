@@ -13,11 +13,21 @@ const value = i => pending.has(i) ? pending.get(i) : snapshot.values[i];
 function clearDraft() {
   pending.clear(); base = undefined; stale = false;
 }
+function locked(r) { return r && (r.closed || !r.eligible || r.rank || r.seconds<=0); }
 function controls() {
-  for (const id of ['entry','prev','next','follow']) $(id).disabled = sending || pending.size > 0;
+  const r=snapshot?.race;
+  $('race').hidden=!r;
+  if (r) {
+    const info=r.result || (!r.eligible?'Joining next round':r.rank?'Correct · #'+r.rank:'Round '+r.number);
+    $('round').textContent=info+(r.finished?' · Final':r.seconds?' · '+r.seconds+'s':'');
+    $('scores').textContent=r.scores.map(s=>(s.id===r.me?'You':s.name)+'  '+s.points).join('   •   ');
+    $('pass').textContent=(r.voted?'Voted':'Vote to pass')+' · '+r.votes+'/'+r.majority;
+    $('pass').disabled=sending || r.closed || !r.eligible || r.voted;
+  }
+  for (const id of ['entry','prev','next','follow']) $(id).disabled = !!r || sending || pending.size > 0;
   $('discard').disabled = sending || !pending.size;
-  $('fill').disabled = sending || !pending.size;
-  $('fill').textContent = stale ? 'Review changes' : 'Add word';
+  $('fill').disabled = sending || !!locked(r) || (!r && !pending.size);
+  $('fill').textContent = r ? 'Submit' : stale ? 'Review changes' : 'Add word';
 }
 function choose(e, index) {
   if (!e || sending || (pending.size && entry !== e)) return;
@@ -28,6 +38,10 @@ function choose(e, index) {
   paint();
 }
 function tap(i) {
+  if (snapshot.race) {
+    if (!locked(snapshot.race) && entry.cells.includes(i)) choose(entry,i);
+    return;
+  }
   if (sending) return;
   follow = false;
   if (pending.size && !entry.cells.includes(i)) {
@@ -43,7 +57,7 @@ function move(delta) {
   choose(list[(list.indexOf(entry) + delta + list.length) % list.length]);
 }
 function type(text) {
-  if (!entry || sending || $('play').hidden) return;
+  if (!entry || sending || locked(snapshot.race) || $('play').hidden) return;
   follow = false;
   const indices = entry.cells;
   let position = indices.indexOf(cursor);
@@ -102,11 +116,15 @@ function paint() {
 function apply(next) {
   const fresh = !snapshot || snapshot.puzzleID !== next.puzzleID;
   if (!fresh && next.revision < snapshot.revision) return;
-  if (fresh) { clearDraft(); follow = true; }
+  const changed = snapshot?.race?.round !== next.race?.round || snapshot?.race?.closed !== next.race?.closed;
+  if (fresh || changed) {
+    clearDraft(); follow = true; sending=false; statusText('');
+    if ($('multi').open) $('multi').close();
+  }
   snapshot = next;
   $('join').hidden = true; $('play').hidden = false;
   if (fresh) { build(); statusText(''); }
-  if (follow || fresh) choose(next.entries.find(e => e.id === next.selectedEntryID) || next.entries[0]);
+  if (changed || fresh || (follow && !next.race)) choose(next.entries.find(e => e.id === next.selectedEntryID) || next.entries[0]);
   else { entry = next.entries.find(e => e.id === entry.id); paint(); }
 }
 function handle(reply) {
@@ -115,13 +133,12 @@ function handle(reply) {
   if (!['approved','saved','stale'].includes(reply.status)) {
     end('Access ended. Scan a new invitation to join.'); return;
   }
-  if (reply.status === 'saved') { sending = false; clearDraft(); statusText('Word added.'); }
+  if (reply.status === 'saved') { sending = false; if (!(reply.race || reply.board?.race)) clearDraft(); statusText(reply.race || reply.board?.race ? '' : 'Word added.'); }
   if (reply.status === 'stale') { sending = false; stale = true; statusText('Grid changed. Review before submitting again.'); }
   if (reply.board) apply(reply.board);
-  else if (snapshot && reply.update) apply({...snapshot,completion:null,...reply.update,playerCount:reply.playerCount});
+  else if (snapshot && reply.update) apply({...snapshot,completion:null,race:reply.race,...reply.update,playerCount:reply.playerCount});
   else if (snapshot) {
-    if (reply.playerCount !== snapshot.playerCount) snapshot.playerCount = reply.playerCount;
-    paint();
+    apply({...snapshot,race:reply.race,playerCount:reply.playerCount});
   } else end('Update the host app to share the full board.');
 }
 function end(reason) {
@@ -166,7 +183,7 @@ async function exchange(command) {
 }
 function schedule() {
   clearTimeout(nextPoll);
-  if (!native && (pipe || token)) nextPoll=setTimeout(poll,1200);
+  if (!native && (pipe || token)) nextPoll=setTimeout(poll,snapshot?.race ? 650 : 1200);
 }
 async function poll() {
   if (busy) return;
@@ -205,15 +222,18 @@ $('request').onclick=async () => {
   } catch(e) { end(e.message); }
   finally { busy=false; $('request').disabled=false; schedule(); }
 };
-$('fill').onclick=async () => {
-  if (sending || !pending.size) return;
+$('fill').onclick=()=>submit(false);
+$('pass').onclick=()=>submit(true);
+async function submit(pass) {
+  const r=snapshot?.race;
+  if (sending || (pass ? !r || r.closed || r.voted || !r.eligible : locked(r) || (!r && !pending.size))) return;
   if (busy) { statusText('Refreshing. Tap Add word again in a moment.'); return; }
-  if (stale) {
+  if (stale && !r) {
     base=snapshot.revision; stale=false;
     statusText('Your edits are kept. Check crossings and tap Add word to confirm.');
     paint(); return;
   }
-  const command={op:'fill',entry:entry.id,tokens:entry.cells.map(value),revision:base,board:true};
+  const command={op:'fill',entry:entry.id,tokens:pass?[]:entry.cells.map(value),revision:base??snapshot.revision,board:true,round:r?.round};
   sending=true; controls();
   if (native) {
     if (window.AndroidBoard) window.AndroidBoard.submit(JSON.stringify(command));
@@ -224,7 +244,7 @@ $('fill').onclick=async () => {
   try {
     if (radio) handle(await exchange(command));
     else {
-      const result=await api('fill',{entryID:entry.id,puzzleID:snapshot.puzzleID,tokens:command.tokens,revision:base});
+      const result=await api('fill',{entryID:entry.id,puzzleID:snapshot.puzzleID,tokens:command.tokens,revision:command.revision,round:command.round});
       handle({status:'saved',board:result});
     }
   } catch(e) {

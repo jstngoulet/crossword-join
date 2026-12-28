@@ -48,3 +48,8 @@ dialog{border:1px solid var(--muted);background:var(--card);color:var(--light);b
 @media (prefers-color-scheme:light){:root{color-scheme:light;--ink:#f5f4ee;--card:#dee6f4;--blue:#284f87;--light:#152137;--key:#e0e5ed;--muted:#43516a}#request,#fill,#insert{color:white}}
 #leave{display:block;margin:0 auto;background:transparent}
 #leave[hidden]{display:none}
+
+#race{padding:8px;background:var(--card);border-radius:12px;text-align:center;font-variant-numeric:tabular-nums}
+#round{font-weight:700}
+#scores{white-space:nowrap;overflow-x:auto;font-size:.93rem;margin:6px auto}
+#pass{background:var(--key);padding:6px 14px}
