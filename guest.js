@@ -94,8 +94,18 @@ function build() {
     return slot;
   }));
 }
+let reportedCursor;
+function nativeSend(command) {
+  if (window.AndroidBoard) window.AndroidBoard.submit(JSON.stringify(command));
+  else window.webkit.messageHandlers.board.postMessage(JSON.stringify(command));
+}
 function paint() {
   const s = snapshot;
+  if (native && reportedCursor !== cursor && !s.race && s.cursors) {
+    reportedCursor = cursor;
+    nativeSend({op:'cursor',cursor});
+  }
+  const remote = s.race ? [] : s.cursors || [];
   let filled = 0, total = 0;
   cells.forEach(({button,letter,dot},i) => {
     total++;
@@ -105,7 +115,10 @@ function paint() {
     letter.style.fontSize = Math.min(50, 88/Math.max(1,v.length))+'cqw';
     button.className = [c.circled?'circle':'',entry.cells.includes(i)?'word':'',cursor===i?'current':''].join(' ');
     button.setAttribute('aria-pressed',String(cursor===i));
-    button.setAttribute('aria-label','Row '+(1+Math.floor(i/s.width))+', column '+(1+i%s.width)+', '+(c.number?c.number+', ':'')+(v||'blank'));
+    const others = remote.filter(p=>p.index===i);
+    button.style.boxShadow = others.length ? 'inset 0 0 0 max(2px,7cqw) '+colors[others[0].color] : '';
+    button.title = others.map(p=>p.name).join(', ');
+    button.setAttribute('aria-label','Row '+(1+Math.floor(i/s.width))+', column '+(1+i%s.width)+', '+(c.number?c.number+', ':'')+(v||'blank')+(others.length?', '+button.title+' here':''));
     dot.style.setProperty('--owner',pending.has(i)?'transparent':colors[s.colors?.[i]]||'transparent');
   });
   $('progress').textContent = s.completion || Math.round(100*filled/total)+'% filled';
@@ -135,6 +148,7 @@ function handle(reply) {
   }
   if (reply.status === 'saved') { sending = false; if (!(reply.race || reply.board?.race)) clearDraft(); statusText(reply.race || reply.board?.race ? '' : 'Word added.'); }
   if (reply.status === 'stale') { sending = false; stale = true; statusText('Grid changed. Review before submitting again.'); }
+  if (snapshot && !reply.board) snapshot.cursors = reply.cursors || [];
   if (reply.board) apply(reply.board);
   else if (snapshot && reply.update) apply({...snapshot,completion:null,race:reply.race,...reply.update,playerCount:reply.playerCount});
   else if (snapshot) {
@@ -151,6 +165,7 @@ function end(reason) {
 }
 async function api(path, body) {
   const headers = token ? {Authorization:'Bearer '+token} : {};
+  if (path==='state' && snapshot && !snapshot.race && Number.isInteger(cursor)) headers['X-Crossword-Cursor']=String(cursor);
   if (body) headers['Content-Type']='application/json';
   const response = await fetch('/api/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,cache:'no-store'});
   const result = await response.json();
@@ -183,13 +198,13 @@ async function exchange(command) {
 }
 function schedule() {
   clearTimeout(nextPoll);
-  if (!native && (pipe || token)) nextPoll=setTimeout(poll,snapshot?.race ? 650 : 1200);
+  if (!native && (pipe || token)) nextPoll=setTimeout(poll,snapshot?.race ? 650 : snapshot ? 750 : 1200);
 }
 async function poll() {
   if (busy) return;
   busy=true;
   try {
-    if (radio) handle(await exchange({op:'poll',revision:snapshot?.revision}));
+    if (radio) handle(await exchange({op:'poll',revision:snapshot?.revision,cursor:snapshot?.race?undefined:cursor}));
     else {
       const result=await api('status');
       if (result.status==='approved') apply(await api('state'));
@@ -236,8 +251,7 @@ async function submit(pass) {
   const command={op:'fill',entry:entry.id,tokens:pass?[]:entry.cells.map(value),revision:base??snapshot.revision,board:true,round:r?.round};
   sending=true; controls();
   if (native) {
-    if (window.AndroidBoard) window.AndroidBoard.submit(JSON.stringify(command));
-    else window.webkit.messageHandlers.board.postMessage(JSON.stringify(command));
+    nativeSend(command);
     return;
   }
   busy=true;
