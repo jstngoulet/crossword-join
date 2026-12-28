@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const invite = location.hash.slice(1);
+const nearbyInvite = /^ble-(CW-[A-F0-9]{4})(?:\.([A-F0-9-]{36}))?$/.exec(invite);
 const native = location.protocol === 'file:' && !!(window.AndroidBoard || window.webkit?.messageHandlers?.board);
 const radio = !native && (location.protocol === 'https:' || invite.startsWith('ble-'));
 const key = 'crossword:' + invite;
@@ -228,11 +229,11 @@ $('request').onclick=async () => {
       const service=await server.getPrimaryService(serviceID);
       pipe=await service.getCharacteristic(exchangeID);
       $('join').hidden=true;
-      handle(await exchange({op:'join',name}));
+      handle(await exchange({op:'join',name,invitation:nearbyInvite?.[2]}));
     } else {
       const receipt=await api('join',{invite,nickname:name});
       token=receipt.token; sessionStorage.setItem(key,token);
-      $('join').hidden=true; statusText('Waiting for host approval…');
+      $('join').hidden=true; statusText('Joining…');
     }
   } catch(e) { end(e.message); }
   finally { busy=false; $('request').disabled=false; schedule(); }
@@ -315,8 +316,8 @@ if (native) {
   if (location.protocol==='https:' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('./offline.js').catch(()=>{ /* Online-only if storage is unavailable. */ });
   }
-  const target=/^ble-CW-[A-F0-9]{4}$/.test(invite)?invite.slice(4):'the host';
-  $('hint').textContent='Choose '+target+' in the Bluetooth picker. Keep the host app open for approval.';
+  const target=nearbyInvite?.[1] || 'the host';
+  $('hint').textContent='Choose '+target+' in the Bluetooth picker. Keep the host app open.';
   $('request').textContent='Find nearby';
   if (!navigator.bluetooth || !isSecureContext) {
     $('request').disabled=true;
