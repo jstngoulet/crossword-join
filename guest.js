@@ -127,6 +127,35 @@ function paint() {
   $('credit').textContent = s.lastAuthor ? 'Last edit by '+s.lastAuthor : '';
   controls();
 }
+// Direct paid placements only. Empty by default. No third-party scripts or guest tracking.
+const completedBoards = new Set();
+function closePlacement() {
+  if ($('paid').open) $('paid').close();
+}
+$('paid-close').onclick = closePlacement;
+function completionPlacement(previous, next) {
+  if (!previous || previous.puzzleID !== next.puzzleID || next.solved !== true) {
+    closePlacement();
+    return;
+  }
+  if (native || previous.solved !== false || next.revision <= previous.revision ||
+      previous.race || next.race || completedBoards.has(next.puzzleID)) return;
+  completedBoards.add(next.puzzleID);
+  const paidCampaign = next.browserCampaign;
+  if (!paidCampaign || paidCampaign.paid !== true || document.hidden || $('multi').open ||
+      typeof $('paid').showModal !== 'function') return;
+  const {title, copy, url, start, end} = paidCampaign;
+  const now = Date.now();
+  if (!(Date.parse(start) <= now && now < Date.parse(end)) || !title || !copy) return;
+  let destination;
+  try { destination = new URL(url); } catch { return; }
+  if (destination.protocol !== 'https:' || destination.username || destination.password) return;
+  $('paid-title').textContent = title;
+  $('paid-copy').textContent = copy;
+  $('paid-link').href = destination.href;
+  $('paid-link').textContent = 'Visit ' + destination.hostname;
+  $('paid').showModal();
+}
 function apply(next) {
   const fresh = !snapshot || snapshot.puzzleID !== next.puzzleID;
   if (!fresh && next.revision < snapshot.revision) return;
@@ -135,6 +164,7 @@ function apply(next) {
     clearDraft(); follow = true; sending=false; statusText('');
     if ($('multi').open) $('multi').close();
   }
+  completionPlacement(snapshot, next);
   snapshot = next;
   $('join').hidden = true; $('play').hidden = false;
   if (fresh) { build(); statusText(''); }
@@ -151,12 +181,13 @@ function handle(reply) {
   if (reply.status === 'stale') { sending = false; stale = true; statusText('Grid changed. Review before submitting again.'); }
   if (snapshot && !reply.board) snapshot.cursors = reply.cursors || [];
   if (reply.board) apply(reply.board);
-  else if (snapshot && reply.update) apply({...snapshot,completion:null,race:reply.race,...reply.update,playerCount:reply.playerCount});
+  else if (snapshot && reply.update) apply({...snapshot,completion:null,browserCampaign:null,race:reply.race,...reply.update,playerCount:reply.playerCount});
   else if (snapshot) {
     apply({...snapshot,race:reply.race,playerCount:reply.playerCount});
   } else end('Update the host app to share the full board.');
 }
 function end(reason) {
+  closePlacement();
   clearTimeout(nextPoll);
   snapshot = entry = token = pipe = null; sending = false; clearDraft();
   $('board').replaceChildren(); $('play').hidden = true; $('join').hidden = native;
@@ -296,7 +327,7 @@ function keyboard(numbers=false) {
 }
 keyboard();
 document.addEventListener('keydown',e=>{
-  if (!entry || e.altKey || e.ctrlKey || e.metaKey || $('multi').open || e.target.tagName==='SELECT') return;
+  if (!entry || e.altKey || e.ctrlKey || e.metaKey || $('paid').open || $('multi').open || e.target.tagName==='SELECT') return;
   if (/^[a-z0-9]$/i.test(e.key)) type(e.key.toUpperCase());
   else if(e.key==='Backspace') type('');
   else return;

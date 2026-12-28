@@ -1,5 +1,5 @@
 // Only the public controls are cached. Session messages never use HTTP on this site.
-const cacheName = 'crossword-join-v4';
+const cacheName = 'crossword-join-v5';
 const urls = ['./','./guest.js','./guest.css'].map(path=>new URL(path,self.registration.scope).href);
 self.addEventListener('install', event=>{
   event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(urls)));
